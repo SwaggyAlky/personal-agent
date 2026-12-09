@@ -430,29 +430,83 @@ with tab_ask:
 
 # ------------------------------------------------------------------ evaluation
 with tab_eval:
-    st.subheader("Module B — blind daily ratings")
-    rows = evallog.read(evallog.DIGEST)
-    if rows:
-        agg = defaultdict(list)
-        for r in rows:
-            agg[r["arm"]].append(int(r["rating_1to5"]))
-        days = len({r["date"] for r in rows})
-        st.write({arm: f"mean {sum(v) / len(v):.2f} over {len(v)} ratings" for arm, v in agg.items()})
-        st.caption(f"{days} day(s) rated - the brief asks for at least 5.")
-        st.dataframe(rows, use_container_width=True)
-    else:
-        st.caption("No ratings yet - use the form at the bottom of the News tab.")
-    st.subheader("Module C — relevance / novelty")
-    rows = evallog.read(evallog.RADAR)
-    if rows:
-        n = len(rows)
-        rel = sum(int(r["relevant"]) for r in rows)
-        both = sum(int(r["relevant"]) and int(r["new_to_me"]) for r in rows)
-        st.write(f"{rel}/{n} relevant · {both}/{n} relevant **and** new")
-        st.dataframe(rows, use_container_width=True)
-    else:
-        st.caption("No ratings yet - use 'Save rating' in the Learn tab.")
-    st.subheader("Module D — constraint check")
-    st.code("uv run python eval/eval_planner.py            # 30 scenarios, our planner\n"
-            "uv run python eval/eval_planner.py --export   # prompts for the ChatGPT baseline\n"
-            "uv run python eval/eval_planner.py --baseline eval/baseline_plans", language="bash")
+    st.caption("Results of the evaluation study the team ran from 3 to 9 December 2026. "
+               "Full write-ups are in eval/*.md and Evaluation.pdf.")
+
+    # ---- Module B: five-day blind study -------------------------------------------------
+    st.subheader("Module B — personalised digest vs newest five (blind, 3–7 Dec)")
+    b = evallog.read(evallog.DIR / "digest_study_ratings.csv")
+    if b:
+        n = len(b)
+        ours = [int(r["personalized_score"]) for r in b]
+        base = [int(r["baseline_score"]) for r in b]
+        wins = sum(o > s for o, s in zip(ours, base))
+        use_o = sum(int(r["personalized_useful_items"]) for r in b)
+        use_b = sum(int(r["baseline_useful_items"]) for r in b)
+        shown = sum(int(r["personalized_items_shown"]) for r in b)
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Personalised, mean rating", f"{sum(ours) / n:.2f} / 5")
+        c2.metric("Newest five, mean rating", f"{sum(base) / n:.2f} / 5")
+        c3.metric("Days personalised rated higher", f"{wins} / {n}")
+        st.caption(f"Useful items: {use_o}/{shown} vs {use_b}/{shown}. One rater. "
+                   "DNS failures on the last three days meant those days were collected from a public "
+                   "archive or by browser; on the two days collected by the app itself the means tied.")
+        st.dataframe(pd.DataFrame(b)[["study_date", "collection_method", "personalized_score",
+                                      "baseline_score", "personalized_useful_items",
+                                      "baseline_useful_items", "reported_omissions"]],
+                     use_container_width=True, hide_index=True)
+
+    # ---- Module C: 15 rated picks ------------------------------------------------------
+    st.subheader("Module C — 15 learning picks over five days")
+    c = evallog.read(evallog.DIR / "radar_15.csv")
+    if c:
+        n = len(c)
+        rel = sum(int(r["relevant"] or 0) for r in c)
+        new = sum(int(r["new_to_me"] or 0) for r in c)
+        both = sum(int(r["relevant"] or 0) and int(r["new_to_me"] or 0) for r in c)
+        ver = sum(r["verify_status"] == "verified" for r in c)
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Confirmed to exist", f"{ver} / {n}")
+        c2.metric("New to me", f"{new} / {n}")
+        c3.metric("Relevant", f"{rel} / {n}")
+        c4.metric("Relevant and new", f"{both} / {n}")
+        st.caption("Plain ChatGPT (web, no search) for comparison: 9 of 10 named resources confirmed; "
+                   "one paper could not be found.")
+        st.dataframe(pd.DataFrame(c)[["source_date", "kind", "title", "relevant", "new_to_me",
+                                      "verify_status"]],
+                     use_container_width=True, hide_index=True)
+
+    # ---- Module D: planner benchmark ---------------------------------------------------
+    st.subheader("Module D — constraint check on 30 generated weeks")
+    ours_d = evallog.read(store.EVAL / "results" / "planner_ours.csv")
+    base_d = evallog.read(store.EVAL / "results" / "planner_baseline.csv")
+    if ours_d:
+        clean = sum(int(r["hard"]) == 0 for r in ours_d)
+        ids = {r["id"] for r in base_d}
+        paired = [r for r in ours_d if r["id"] in ids]
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Our planner: weeks with 0 hard violations", f"{clean} / {len(ours_d)}")
+        if base_d:
+            c2.metric("Same 10 weeks, ours", f"{sum(int(r['hard']) == 0 for r in paired)} / {len(paired)}")
+            c3.metric("Same 10 weeks, plain ChatGPT",
+                      f"{sum(int(r['hard']) == 0 for r in base_d)} / {len(base_d)}")
+        st.caption("ChatGPT's one failure: it dropped a two-hour task in normal_00. "
+                   "In the six infeasible weeks our planner warns instead of breaking a rule.")
+        st.dataframe(pd.DataFrame(ours_d)[["id", "category", "hard", "soft"]],
+                     use_container_width=True, hide_index=True)
+    st.code("uv run python eval/eval_planner.py                            # 30 scenarios, our planner\n"
+            "uv run python eval/eval_planner.py --baseline eval/baseline_plans  # score the ChatGPT plans",
+            language="bash")
+
+    # ---- Ratings saved from this app (live log) ------------------------------------------
+    with st.expander("Ratings saved from this app"):
+        st.caption("Ratings made with the forms in the News and Learn tabs. On Streamlit Cloud these "
+                   "reset when the app restarts; the study data above are the reported results.")
+        rows = evallog.read(evallog.DIGEST)
+        if rows:
+            st.dataframe(rows, use_container_width=True)
+        rows = evallog.read(evallog.RADAR)
+        if rows:
+            st.dataframe(rows, use_container_width=True)
+        if not evallog.read(evallog.DIGEST) and not evallog.read(evallog.RADAR):
+            st.caption("No ratings saved yet.")
