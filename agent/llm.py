@@ -30,6 +30,14 @@ def _base_url() -> str | None:
         return GEMINI_BASE_URL
     return None
 
+def text_of(content) -> str:
+    """Model replies can be a plain string or a list of content blocks; return the text."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(b.get("text", "") if isinstance(b, dict) else str(b) for b in content)
+    return str(content or "")
+
 
 def available() -> bool:
     return bool(_api_key())
@@ -96,6 +104,6 @@ def complete(prompt: str) -> str | None:
     if not available():
         return None
     try:
-        return chat_model().invoke(prompt).content.strip()
+        return text_of(chat_model().invoke(prompt).content).strip()
     except Exception:
         return None
