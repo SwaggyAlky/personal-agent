@@ -113,4 +113,4 @@ def ask(agent, history: list[dict]) -> tuple[str, list[str]]:
     out = agent.invoke({"messages": history})
     msgs = out["messages"]
     used = [tc["name"] for m in msgs for tc in (getattr(m, "tool_calls", None) or [])]
-    return msgs[-1].content, used
+    return llm.text_of(msgs[-1].content), used
