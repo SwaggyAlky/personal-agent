@@ -92,7 +92,7 @@
   "planning": {
     "day_start": "08:00",
     "day_end": "22:30",
-    "max_deep_hours_per_day": 4,
+    "max_deep_hours_per_day": 5,
     "max_block_hours": 2,
     "buffer_hours_before_deadline": 24,
     "gap_minutes": 15,
